@@ -1319,7 +1319,7 @@ html,body{width:100%;min-width:0;height:100%;min-height:100%;overscroll-behavior
 const $=i=>document.getElementById(i),TOUCH=matchMedia('(pointer:coarse)').matches;if(TOUCH)document.body.classList.add('touch');
 let seed=7;const R=()=>(seed=seed*16807%2147483647)/2147483647,rr=(a,b)=>a+R()*(b-a),S=400;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x9fc3d6);scene.fog=new THREE.Fog(0x9fc3d6,140,420);
-const cam=new THREE.PerspectiveCamera(42,1,.5,900),ren=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});ren.setPixelRatio(gfxPR());window.__ren=ren;ren.shadowMap.enabled=false;
+const cam=new THREE.PerspectiveCamera(42,1,.5,900),ren=new THREE.WebGLRenderer({canvas:$('c'),antialias:false});ren.setPixelRatio(gfxPR());window.__ren=ren;ren.shadowMap.enabled=false;
 const port=()=>TOUCH&&innerHeight>innerWidth,rs=()=>{ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();$('rot').hidden=!port()};addEventListener('resize',rs);addEventListener('orientationchange',rs);rs();
 scene.add(new THREE.HemisphereLight(0xdfefff,0x556644,.9));const sun=new THREE.DirectionalLight(0xfff0d0,.8);sun.position.set(40,80,30);scene.add(sun);
 const cv=document.createElement('canvas');cv.width=cv.height=128;const cx=cv.getContext('2d');cx.fillStyle='#6f8a52';cx.fillRect(0,0,128,128);
@@ -3700,6 +3700,7 @@ function mpDeliver(to,o){
 }
 function mpHostRoute(from,m){
   switch(m.t){
+    case "bhit":{const b=bots[m.i|0];if(b&&!b.dead)hurtBotLocal(b,mpNum(m.d),null);break}
     case 'ping':mpDeliver(from,{t:'pong',at:Date.now()});break;
     case 'pong':break;
     case 'st':case 'shot':{
@@ -3761,7 +3762,7 @@ function mpUpdatePeer(m){
   if(dead!==pe.dead){pe.dead=dead;if(pe.rig){pe.rig.g.visible=!dead;pe.rig.sd.visible=!dead}}
   if(m.w!==pe.w){pe.w=m.w;if(pe.rig){pe.rig._wi=m.w;setGun(pe.rig,m.w)}}
 }
-function mpTick(dt){
+let MP_BT=0;function mpTick(dt){if(MP.on&&MP.host&&MP.conns.size){MP_BT-=dt;if(MP_BT<=0){MP_BT=.1;const m={t:"bots",b:bots.map(e=>[+e.x.toFixed(2),+e.z.toFixed(2),+(e.face||0).toFixed(2),e.dead?1:0,Math.round(e.hp||0)])};for(const c of MP.conns.values())try{c.send(m)}catch(er){}}}
   for(const pe of MP.peers.values()){
     if(!pe.rig||!pe.o)continue;
     const k=1-Math.exp(-18*dt),px=pe.x,pz=pe.z;
@@ -3800,6 +3801,7 @@ function mpOnHit(from,dmg){
 
 function mpOn(m){
   switch(m.t){
+    case "bots":applyBots(m);break;
     case 'ping':mpSend({t:'pong',at:Date.now()});break;
     case 'pong':break;
     case 'joined':
@@ -5801,7 +5803,10 @@ const mm=$('mm').getContext('2d');function drawMM(){mm.drawImage(mmc,0,0);mm.fil
 mm.fillStyle='#ff4d4d';for(const e of bots)if(!e.dead)mm.fillRect(mp(e.x)-2,mp(e.z)-2,4,4);mm.fillStyle='#4ad8ff';mm.beginPath();mm.arc(mp(P.x),mp(P.z),3.5,0,7);mm.fill()}
 function hurt(d,hit){if(P.dead)return;P._flash=.22;spark(P.x,(P.y||0)+1.25,P.z);P.hp-=d;snd('hurt',P.x,P.z,.9);P.srch=null;$('dmg').style.opacity=.32;setTimeout(()=>$('dmg').style.opacity=0,90);if(P.hp<=0){P.dead=1;P.cl=null;snd('die',P.x,P.z,1);closeLoot();$('bag').hidden=true;deathStart(P,hitInfo(P,hit));$('over').hidden=false}}
 $('re').onclick=()=>{Object.assign(P,{x:rr(-5,5),z:rr(-5,5),y:0,vx:0,vz:0,vy:0,face:0,ph:0,hp:100,dead:0,roll:0,rollDuration:.5,gy:0,cl:null,clb:0,sl:0,ss:0,slcd:0,crt:0,slRet:0,rd:[0,1],cd:0,rl:0,rw:0,ammo:0,kits:0,band:0,owned:[0,0,0,0,0,0,0,0,0],w:-1,lw:-1,hlt:0,hla:0,run:0,crt:0,srch:null,useT:0,useDur:.62,sta:100,inv:{chatarra:0,metal:0,polvora:0,tela:0}});WP.forEach(w=>w.m=w.mag);P._dz=null;P.h.g.rotation.set(0,0,0);P.h.pivot.rotation.set(0,0,0);setGun(P.h,-1);$('bag').hidden=true;closeLoot();$('over').hidden=true;$('rn').classList.remove('hl');$('rn').setAttribute('aria-pressed','false');normalizeState();hud()};
-function hurtBot(e,d,hit){e._flash=.22;e.hp-=d;e.al=6;if(e.hp<=0&&!e.dead){e.dead=1;deathStart(e,hitInfo(e,hit));STATS.kills++;persistProgress();e.rt=12;snd('die',e.x,e.z,1);addCorpse(e);msg('Rival eliminado: botín en el suelo');0}}
+function botRemote(e,dt){e.gy=e.y=GH(e.x,e.z);if(e.dead){deathPose(e,dt);return}if(e.nx!=null){const k=Math.min(1,dt*12),ox=e.x,oz=e.z;e.x+=(e.nx-e.x)*k;e.z+=(e.nz-e.z)*k;const d=Math.max(dt,1e-4);e.vx=(e.x-ox)/d;e.vz=(e.z-oz)/d}if(e.nf!=null)e.face=la(e.face,e.nf,Math.min(1,10*dt));anim(e,dt,0)}
+function applyBots(m){if(MP.host||!Array.isArray(m.b))return;m.b.forEach((a,i)=>{const e=bots[i];if(!e||!Array.isArray(a))return;e.nx=a[0];e.nz=a[1];e.nf=a[2];e.hp=a[4];const dead=!!a[3];if(dead&&!e.dead){e.dead=1;e.rt=12;deathStart(e,{zone:"pecho",back:false,side:1})}else if(!dead&&e.dead){e.dead=0;e._dz=null;e.x=e.nx;e.z=e.nz;if(e.h){e.h.g.rotation.x=0;e.h.g.rotation.z=0;e.h.g.visible=true}}})}
+function hurtBot(e,d,hit){if(MP.on&&!MP.host){mpSend({t:"bhit",i:bots.indexOf(e),d:d});e._flash=.22;return}hurtBotLocal(e,d,hit)}
+function hurtBotLocal(e,d,hit){e._flash=.22;e.hp-=d;e.al=6;if(e.hp<=0&&!e.dead){e.dead=1;deathStart(e,hitInfo(e,hit));STATS.kills++;persistProgress();e.rt=12;snd('die',e.x,e.z,1);addCorpse(e);msg('Rival eliminado: botín en el suelo');0}}
 function botAI(e,dt){e.gy=e.y=GH(e.x,e.z);if(e.dead){deathPose(e,dt);e.rt-=dt;if(e.rt<=0)respawn(e);return}
 const dx=P.x-e.x,dz=P.z-e.z,d=Math.hypot(dx,dz);e.lt-=dt;if(e.lt<=0){e.lt=.3;e.see=d<40&&!P.dead&&!blocked(e.x,e.z,P.x,P.z,P.gy||0)}
 if(e.see)e.al=4.5;else e.al-=dt;let ux=0,uz=0,sp=0,ang=e.face,aim=0;
@@ -5879,7 +5884,7 @@ if(P.srch){P.srch.t+=dt;if(Math.hypot(P.srch.l.x-P.x,P.srch.l.z-P.z)>3.4||P.roll
 if(LP&&Math.hypot(LP.x-P.x,LP.z-P.z)>4.5)closeLoot();
 $('sb').hidden=!P.srch;if(P.srch)$('sb').firstChild.style.width=P.srch.t/.9*100+'%';{const b8=$('b8');b8.classList.toggle('on',!!P.crt);b8.classList.toggle('is-sliding',P.sl>0)}$('b4').classList.toggle('hl',!!P.rld);if(P.sta<=0)P.run=0;$('rn').classList.toggle('hl',!!P.run);$('rn').setAttribute('aria-pressed',P.run?'true':'false');
 try{anim(P,dt,P.roll<=0)}catch(err){console.error('anim(P):',err)}}
-slideSync();bots.forEach(e=>botAI(e,dt));mpTick(dt);
+slideSync();bots.forEach(e=>{if(!MP.on||MP.host)botAI(e,dt);else botRemote(e,dt);const far=Math.hypot(e.x-P.x,e.z-P.z)>60;if(e.h)e.h.g.visible=!far||!!e.dead;});mpTick(dt);
 for(let i=B.length-1;i>=0;i--){const b=B[i],n=Math.ceil(b.sp*dt/.12),sx=b.dx*b.sp*dt/n,sz=b.dz*b.sp*dt/n;let dead=0;
 for(let s=0;s<n&&!dead;s++){b.x+=sx;b.z+=sz;if(solid(b.x,b.z,b.y)||GH(b.x,b.z)>b.y||Math.abs(b.x)>S||Math.abs(b.z)>S){spark(b.x,b.y,b.z);dead=1}
 else if(b.pl){for(const e of bots)if(!e.dead&&(e.x-b.x)**2+(e.z-b.z)**2<.5){hurtBot(e,b.dmg,b);spark(b.x,1.2,b.z);dead=1;break}if(!dead&&MP.on&&mpShotHit(b)){spark(b.x,1.2,b.z);dead=1}}
@@ -6332,7 +6337,7 @@ const FLASH_C=new THREE.Color(0.9,0.12,0.08);
 (function(){const prevAnim=anim;anim=function(o,dt,aim){prevAnim(o,dt,aim);if(o&&o.h&&(o._flash>0||o._fm))flashPose(o,o===P?dt:0)}})();
 </script><script>
 function isLight(){try{return localStorage.getItem('ar_gfx')==='ligero'}catch(e){return false}}
-function gfxPR(){return isLight()?1:Math.min(window.devicePixelRatio||1,2)}
+function gfxPR(){return isLight()?1:Math.min(window.devicePixelRatio||1,1.5)}
 function noShadow(m){Object.defineProperty(m,'visible',{get(){return false},set(){},configurable:true});m.castShadow=false;m.receiveShadow=false;return m}
 function setGfx(light){
   try{localStorage.setItem('ar_gfx',light?'ligero':'normal')}catch(e){}
